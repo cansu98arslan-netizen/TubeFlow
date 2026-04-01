@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Liquid Match - Unique Tubes</title>
+    <style>
+        body { background: #1a1d21; color: #eee; font-family: 'Segoe UI', sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; overflow: hidden; }
+        
+        #settings-panel { 
+            background: #2c313a; padding: 12px; border-radius: 15px; margin-bottom: 20px; 
+            display: flex; gap: 15px; font-size: 0.85rem; border: 1px solid #444; align-items: center;
+        }
+        .setting-group { display: flex; flex-direction: column; gap: 2px; }
+        input { background: #111; border: 1px solid #555; color: white; padding: 4px; border-radius: 4px; width: 50px; }
+        
+        #game-container { width: 500px; text-align: center; background: #25292e; padding: 25px; border-radius: 30px; border: 1px solid #333; box-shadow: 0 20px 50px rgba(0,0,0,0.5); }
+        
+        .header-info { display: flex; justify-content: space-between; margin-bottom: 20px; font-weight: bold; color: #4dabf7; }
+
+        .tube-area { display: flex; justify-content: center; gap: 15px; margin-bottom: 30px; padding: 20px; background: rgba(0,0,0,0.3); border-radius: 20px; }
+        .tube-container { width: 70px; height: 140px; position: relative; }
+        .tube-body { width: 50px; height: 110px; border: 3px solid #777; border-radius: 0 0 25px 25px; background: #080808; position: absolute; left: 10px; bottom: 0; overflow: hidden; display: flex; flex-direction: column-reverse; transition: transform 0.3s, border-color 0.3s; }
+        .tube-section { width: 100%; height: 33.33%; border-bottom: 2px solid #222; transition: background 0.3s; }
+        .tube-neck { width: 20px; height: 10px; border: 3px solid #777; border-bottom: none; border-radius: 5px 5px 0 0; position: absolute; left: 25px; top: 12px; background: #080808; }
+
+        .checkmark {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0);
+            font-size: 40px; color: #40c057; text-shadow: 0 0 10px rgba(64,192,87,0.8);
+            z-index: 10; transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            pointer-events: none; font-weight: bold;
+        }
+        .tube-container.completed .checkmark { transform: translate(-50%, -50%) scale(1.2); }
+        .tube-container.completed .tube-body { transform: scale(1.05); border-color: #40c057 !important; }
+
+        .grid-3x3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 220px; margin: 0 auto 20px; padding: 15px; background: #111; border-radius: 20px; border: 1px solid #333; }
+        .mini-vial { width: 35px; height: 60px; position: relative; margin: 0 auto; transition: transform 0.2s; }
+        .vial-body { width: 100%; height: 85%; border: 2px solid #666; border-radius: 0 0 15px 15px; background: #000; position: absolute; bottom: 0; overflow: hidden; display: flex; flex-direction: column-reverse; }
+        .vial-liquid { width: 100%; height: 40%; }
+        .vial-cap { width: 60%; height: 15%; background: #444; border-radius: 3px 3px 0 0; position: absolute; top: 0; left: 20%; }
+
+        .piece.clickable { cursor: pointer; }
+        .piece.clickable:hover .mini-vial { transform: scale(1.15); filter: brightness(1.2); }
+        .piece.locked { opacity: 0.3; filter: grayscale(0.4); }
+
+        .slots-area { display: flex; justify-content: center; gap: 10px; }
+        .slot { width: 65px; height: 80px; background: #000; border: 2px solid #333; border-radius: 12px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: 0.2s; }
+
+        .overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 100; }
+        button { padding: 10px 18px; cursor: pointer; background: #228be6; color: white; border: none; border-radius: 6px; font-weight: bold; }
+        .apply-btn { background: #40c057; margin-left: 10px; }
+    </style>
+</head>
+<body>
+
+    <div id="settings-panel">
+        <div class="setting-group"><label>Tüp:</label><input type="number" id="input-tubes" value="2" min="1" max="5"></div>
+        <div class="setting-group"><label>Renk:</label><input type="number" id="input-colors" value="4" min="2" max="5"></div>
+        <div class="setting-group"><label>Hedef:</label><input type="number" id="input-target" value="16" min="1"></div>
+        <button class="apply-btn" onclick="applySettings()">UYGULA</button>
+    </div>
+
+    <div id="game-container">
+        <div class="header-info">
+            <div id="score-display">SKOR: 0</div>
+            <div id="bottles-display">0 / 16</div>
+        </div>
+        
+        <div id="tube-area" class="tube-area"></div>
+        <div class="grid-3x3" id="grid"></div>
+        <div class="slots-area" id="slots-container"></div>
+    </div>
+
+    <div id="win-screen" class="overlay"><h1 style="color:#40c057">MÜKEMMEL!</h1><button onclick="location.reload()">TEKRAR</button></div>
+    <div id="fail-screen" class="overlay"><h1 style="color:#fa5252">LABORATUVAR PATLADI!</h1><button onclick="location.reload()">RETRY</button></div>
+
+<script>
+    const allColors = ['#ff5252', '#448aff', '#ffeb3b', '#4caf50', '#ff9f43'];
+    let activeColors = [], score = 0, bottlesFilled = 0, targetBottles = 16, tubeCount = 2;
+    let slots = [null, null, null, null], gridData = [[], [], []], targets = [];
+    let isTransitioning = false;
+
+    function applySettings() {
+        tubeCount = Math.min(parseInt(document.getElementById('input-tubes').value), 5);
+        let colorCount = Math.max(parseInt(document.getElementById('input-colors').value), 2);
+        
+        // ÖNEMLİ: Tüp sayısı renk sayısından fazla olamaz (sonsuz döngüyü engellemek için)
+        if (tubeCount > colorCount) {
+            alert("Tüp sayısı renk sayısından fazla olamaz! Renk sayısını artırın.");
+            document.getElementById('input-colors').value = tubeCount;
+            colorCount = tubeCount;
+        }
+
+        targetBottles = parseInt(document.getElementById('input-target').value);
+        activeColors = allColors.slice(0, colorCount);
+        resetGame();
+    }
+
+    function resetGame() {
+        score = 0; bottlesFilled = 0; slots = [null, null, null, null]; gridData = [[], [], []]; targets = [];
+        for(let c=0; c<3; c++) for(let r=0; r<3; r++) gridData[c].push(getRandomColor());
+        
+        // Tüpleri benzersiz renklerle başlat
+        for(let i=0; i<tubeCount; i++) {
+            targets.push({ color: getRandomColorForTube(), filled: 0, status: 'normal' });
+        }
+        
+        ensureMatch(); render();
+    }
+
+    function getRandomColor() { return activeColors[Math.floor(Math.random()*activeColors.length)]; }
+
+    // Benzersiz Renk Seçme Fonksiyonu
+    function getRandomColorForTube() {
+        let currentTargetColors = targets.map(t => t.color);
+        let availableColors = activeColors.filter(c => !currentTargetColors.includes(c));
+        
+        // Eğer seçilecek renk kalmadıysa (teorik olarak olmamalı ama güvenlik için)
+        if (availableColors.length === 0) return getRandomColor();
+        
+        return availableColors[Math.floor(Math.random() * availableColors.length)];
+    }
+
+    function ensureMatch() {
+        const targetColors = targets.map(t => t.color);
+        if(!gridData.map(col => col[0]).some(c => targetColors.includes(c))) {
+            gridData[Math.floor(Math.random()*3)][0] = targetColors[Math.floor(Math.random()*targetColors.length)];
+        }
+    }
+
+    function createVialHTML(color) {
+        return `<div class="mini-vial"><div class="vial-cap"></div><div class="vial-body"><div class="vial-liquid" style="background:${color}"></div></div></div>`;
+    }
+
+    function render() {
+        document.getElementById('score-display').innerText = `SKOR: ${score}`;
+        document.getElementById('bottles-display').innerText = `TÜPLER: ${bottlesFilled} / ${targetBottles}`;
+
+        const tubeArea = document.getElementById('tube-area');
+        tubeArea.innerHTML = '';
+        targets.forEach((t, i) => {
+            const container = document.createElement('div');
+            container.className = 'tube-container' + (t.status === 'completed' ? ' completed' : '');
+            container.innerHTML = `
+                <div class="checkmark">✓</div>
+                <div class="tube-neck"></div>
+                <div class="tube-body" style="border-color:${t.color}">
+                    <div class="tube-section" style="background:${t.filled >= 1 ? t.color : 'transparent'}"></div>
+                    <div class="tube-section" style="background:${t.filled >= 2 ? t.color : 'transparent'}"></div>
+                    <div class="tube-section" style="background:${t.filled >= 3 ? t.color : 'transparent'}"></div>
+                </div>`;
+            tubeArea.appendChild(container);
+        });
+
+        const gridEl = document.getElementById('grid');
+        gridEl.innerHTML = '';
+        for(let r=2; r>=0; r--) {
+            for(let c=0; c<3; c++) {
+                const p = document.createElement('div');
+                p.className = 'piece ' + (r === 0 ? 'clickable' : 'locked');
+                p.innerHTML = createVialHTML(gridData[c][r]);
+                if(r === 0) p.onclick = () => selectPiece(c);
+                gridEl.appendChild(p);
+            }
+        }
+
+        const slotEl = document.getElementById('slots-container');
+        slotEl.innerHTML = '';
+        slots.forEach((color, i) => {
+            const s = document.createElement('div');
+            s.className = 'slot';
+            if(color) s.innerHTML = createVialHTML(color);
+            s.onclick = () => useSlot(i);
+            slotEl.appendChild(s);
+        });
+    }
+
+    function selectPiece(col) {
+        if(isTransitioning) return;
+        const color = gridData[col][0];
+        let matched = false;
+        for(let i=0; i<targets.length; i++) {
+            if(targets[i].color === color && targets[i].filled < 3 && targets[i].status === 'normal') {
+                targets[i].filled++;
+                if(targets[i].filled === 3) handleTubeCompletion(i);
+                matched = true; break;
+            }
+        }
+        if(!matched) {
+            const empty = slots.indexOf(null);
+            if(empty !== -1) slots[empty] = color;
+            else { checkFail(); return; }
+        }
+        gridData[col].shift(); gridData[col].push(getRandomColor());
+        render(); checkFail();
+    }
+
+    function handleTubeCompletion(index) {
+        targets[index].status = 'completed';
+        score += 50;
+        bottlesFilled++;
+        isTransitioning = true;
+
+        setTimeout(() => {
+            if(bottlesFilled >= targetBottles) {
+                document.getElementById('win-screen').style.display = 'flex';
+            } else {
+                // Burada yeni renk gelirken diğer aktif tüplerin renklerini kontrol ediyoruz
+                targets[index].color = getRandomColorForTube();
+                targets[index].filled = 0;
+                targets[index].status = 'normal';
+                isTransitioning = false;
+                render();
+            }
+        }, 800);
+    }
+
+    function useSlot(i) {
+        if(!slots[i] || isTransitioning) return;
+        const color = slots[i];
+        for(let t=0; t<targets.length; t++) {
+            if(targets[t].color === color && targets[t].filled < 3 && targets[t].status === 'normal') {
+                targets[t].filled++;
+                if(targets[t].filled === 3) handleTubeCompletion(t);
+                slots[i] = null; render(); return;
+            }
+        }
+    }
+
+    function checkFail() {
+        if(slots.every(s => s !== null)) {
+            const targetColors = targets.filter(t => t.status === 'normal').map(t => t.color);
+            const available = [...gridData.map(c => c[0]), ...slots];
+            if(!available.some(c => targetColors.includes(c))) document.getElementById('fail-screen').style.display = 'flex';
+        }
+    }
+
+    applySettings();
+</script>
+</body>
+</html>
